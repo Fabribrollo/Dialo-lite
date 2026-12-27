@@ -1,0 +1,42 @@
+name: Instalador de Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instalador
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      DIALO_URL: https://voz.brollo.dev
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/tauri/src-tauri/target
+          key: tauri-windows-${{ hashFiles('apps/tauri/src-tauri/Cargo.lock') }}
+
+      - name: Compilar
+        run: npm run build:tauri
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dialo-lite-windows
+          path: apps/tauri/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
