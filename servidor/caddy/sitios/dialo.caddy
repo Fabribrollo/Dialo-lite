@@ -1,0 +1,24 @@
+voz.brollo.dev {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	@webhook path /api/media/webhook
+	respond @webhook 404
+
+	@back path /api/* /socket.io/*
+	reverse_proxy @back dialo-lite-backend:3000
+
+	reverse_proxy dialo-lite-frontend:80
+}
+
+lk.brollo.dev {
+	@api path /twirp/*
+	respond @api 404
+
+	reverse_proxy dialo-lite-livekit:7880
+}

@@ -6,10 +6,12 @@ let mediaImport;
 function loadMedia(){return mediaImport??=(import('livekit-client').then(sdk=>{({DisconnectReason,Room,RoomEvent,Track}=sdk);}).catch(e=>{mediaImport=null;throw e;}));}
 import { ApiError } from '../services/api.js';
 import { joinCall, leaveCall } from '../services/callsService.js';
+import { enApp, entrarVoz, escucharVoz, estadoVoz, microfonoVoz, salirVoz } from '../services/nativeVoice.js';
 
 export const CallContext = createContext(null);
 
 const ACTIVOS = ['CONECTANDO', 'CONECTADO', 'RECONECTANDO'];
+const SOLO_NAVEGADOR = ['CAMARA', 'PANTALLA', 'TRANSMITIR'];
 
 const eventosDeParticipantes = () => [
   RoomEvent.ParticipantConnected,
@@ -23,11 +25,13 @@ const eventosDeParticipantes = () => [
   RoomEvent.LocalTrackUnpublished,
 ];
 
-const desconexionesFinales = () => ({
-  [DisconnectReason.PARTICIPANT_REMOVED]: 'Saliste de la llamada desde otro lugar o perdiste el acceso al canal.',
-  [DisconnectReason.DUPLICATE_IDENTITY]: 'Entraste a esta llamada desde otra pestaña o dispositivo.',
-  [DisconnectReason.ROOM_DELETED]: 'La llamada terminó.',
-});
+const FINALES = {
+  PARTICIPANT_REMOVED: 'Saliste de la llamada desde otro lugar o perdiste el acceso al canal.',
+  DUPLICATE_IDENTITY: 'Entraste a esta llamada desde otra pestaña o dispositivo.',
+  ROOM_DELETED: 'La llamada terminó.',
+};
+
+const nombreDeRazon = (razon) => Object.keys(FINALES).find((nombre) => DisconnectReason[nombre] === razon);
 
 const ERRORES_DE_MICROFONO = {
   NotAllowedError: 'El navegador no dio permiso para usar el micrófono.',
@@ -101,6 +105,8 @@ export function CallProvider({ children }) {
   const [participantes, setParticipantes] = useState([]);
   const [audioBloqueado, setAudioBloqueado] = useState(false);
   const [desde, setDesde] = useState(null);
+  const nativo = enApp();
+  const recibirVozRef = useRef(null);
   const roomRef = useRef(null);
   const canalRef = useRef(null);
   const intentoRef = useRef(0);
@@ -111,6 +117,7 @@ export function CallProvider({ children }) {
     const updated=async({canal:next})=>{
       if(next?.id!==canalRef.current?.id)return;
       canalRef.current=next;setCanal(next);setMisPermisos(next.misPermisos);
+      if(nativo&&!next.misPermisos.includes('HABLAR'))await microfonoVoz(false).catch(()=>{});
       const room=roomRef.current;if(!room)return;
       const permissions=next.misPermisos;
       const legacy=permissions.includes('TRANSMITIR');
@@ -126,6 +133,38 @@ export function CallProvider({ children }) {
     socket.on('channel:updated',updated);socket.on('channel:access-lost',lost);socket.on('channel:deleted',lost);socket.on('community:left',left);
     return()=>{socket.off('channel:updated',updated);socket.off('channel:access-lost',lost);socket.off('channel:deleted',lost);socket.off('community:left',left);};
   },[socket]);
+
+  function aplicarVoz(voz) {
+    setEstado(voz.estado);
+    setDesde(voz.desde);
+    setParticipantes(voz.participantes);
+    if (voz.aviso) setError({ code: 'MICROPHONE_ERROR', message: voz.aviso, details: [] });
+  }
+
+  recibirVozRef.current = (voz) => {
+    const actual = canalRef.current;
+    if (!actual) return;
+    if (voz.estado !== 'DESCONECTADO') {
+      if (voz.canal?.id === actual.id && voz.estado !== 'CONECTANDO') aplicarVoz(voz);
+      return;
+    }
+    if (voz.razon === 'SALIDA_BANDEJA') salir();
+    else if (voz.razon && !['CAMBIO', 'SIN_CONEXION'].includes(voz.razon)) perderConexion(actual, voz.razon);
+  };
+
+  useEffect(() => {
+    if (!nativo) return undefined;
+    let vigente = true;
+    const dejar = escucharVoz((voz) => recibirVozRef.current(voz));
+    estadoVoz().then((voz) => {
+      if (!vigente || !voz.canal || canalRef.current) return;
+      canalRef.current = voz.canal;
+      setCanal(voz.canal);
+      setMisPermisos(voz.permisos);
+      aplicarVoz(voz);
+    }).catch(() => {});
+    return () => { vigente = false; dejar(); };
+  }, []);
 
   function soltarRoom() {
     const room = roomRef.current;
@@ -161,11 +200,11 @@ export function CallProvider({ children }) {
     room.on(RoomEvent.AudioPlaybackStatusChanged, () => setAudioBloqueado(!room.canPlaybackAudio));
     room.on(RoomEvent.Reconnecting, () => setEstado('RECONECTANDO'));
     room.on(RoomEvent.Reconnected, () => setEstado('CONECTADO'));
-    room.on(RoomEvent.Disconnected, (razon) => perderConexion(destino, razon));
+    room.on(RoomEvent.Disconnected, (razon) => perderConexion(destino, nombreDeRazon(razon)));
   }
 
   async function conectar(destino, intento, { reemplazar = false, microfono = false } = {}) {
-    await loadMedia();
+    if (!nativo) await loadMedia();
     if(intento !== intentoRef.current)return;
     let respuesta;
     try {
@@ -181,6 +220,17 @@ export function CallProvider({ children }) {
     }
     const { llamada } = respuesta;
     setMisPermisos(llamada.misPermisos);
+    if (nativo) {
+      try {
+        const voz = await entrarVoz({ url: llamada.url, token: llamada.token, canal: destino, permisos: llamada.misPermisos, microfono });
+        if (intento === intentoRef.current) aplicarVoz(voz);
+      } catch (e) {
+        if (intento !== intentoRef.current) return;
+        leaveCall(destino.id).catch(() => {});
+        throw e;
+      }
+      return;
+    }
     const room = new Room();
     roomRef.current = room;
     escuchar(room, destino);
@@ -215,7 +265,7 @@ export function CallProvider({ children }) {
   async function perderConexion(destino, razon) {
     soltarRoom();
     setParticipantes([]);
-    const final = desconexionesFinales()[razon];
+    const final = FINALES[razon];
     if (final) {
       canalRef.current = null;
       fallar({ code: 'CALL_ENDED', message: final });
@@ -236,6 +286,7 @@ export function CallProvider({ children }) {
     canalRef.current = null;
     setEstado('SALIENDO');
     await soltarRoom()?.disconnect();
+    if (nativo) await salirVoz().catch(() => {});
     if (anterior) await leaveCall(anterior.id).catch(() => {});
     setCanal(null);
     setError(null);
@@ -282,7 +333,17 @@ export function CallProvider({ children }) {
     return alternarDispositivo('PANTALLA', (l) => l.isScreenShareEnabled, (l, v) => l.setScreenShareEnabled(v, { audio: true }), errorDePantalla);
   }
 
-  const alternarMicrofono = () => alternarDispositivo('HABLAR', (l) => l.isMicrophoneEnabled, (l, v) => l.setMicrophoneEnabled(v), errorDeMicrofono);
+  async function alternarMicrofonoVoz() {
+    try {
+      const voz = await microfonoVoz(!yo?.microfono);
+      setError(null);
+      aplicarVoz(voz);
+    } catch (e) {
+      setError({ code: 'MICROPHONE_ERROR', message: e.message, details: [] });
+    }
+  }
+
+  const alternarMicrofono = () => nativo ? alternarMicrofonoVoz() : alternarDispositivo('HABLAR', (l) => l.isMicrophoneEnabled, (l, v) => l.setMicrophoneEnabled(v), errorDeMicrofono);
   const alternarCamara = () => alternarDispositivo('CAMARA', (l) => l.isCameraEnabled, (l, v) => l.setCameraEnabled(v), errorDeCamara);
 
   function activarAudio() {
@@ -295,12 +356,15 @@ export function CallProvider({ children }) {
     const anterior = canalRef.current;
     canalRef.current = null;
     soltarRoom()?.disconnect();
+    if (nativo && anterior) salirVoz().catch(() => {});
     if (anterior) leaveCall(anterior.id).catch(() => {});
   }, []);
 
   const yo = participantes.find((p) => p.local);
   const value = {
-    estado, canal, error, misPermisos, participantes, audioBloqueado, desde,
+    estado, canal, error, participantes,
+    misPermisos: nativo ? misPermisos.filter((permiso) => !SOLO_NAVEGADOR.includes(permiso)) : misPermisos,
+    audioBloqueado, desde,
     microfono: yo?.microfono ?? false, camara: yo?.camara ?? false, pantalla: yo?.pantalla ?? false, puedeCompartirPantalla: soportaPantalla(),
         elegirDispositivo, entrar, salir, alternarMicrofono, alternarCamara, alternarPantalla, activarAudio,
   };

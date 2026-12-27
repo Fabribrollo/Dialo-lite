@@ -1,0 +1,129 @@
+name: dialo-lite
+
+x-comun: &comun
+  restart: unless-stopped
+  logging:
+    options: { max-size: "10m", max-file: "3" }
+
+x-back: &back
+  build: { context: ../.., dockerfile: apps/backend/Dockerfile }
+  image: dialo-lite-backend
+  environment: &entorno
+    DATABASE_URL: postgresql://dialo:${CLAVE_BASE:?}@db:5432/dialo
+    DIRECT_URL: postgresql://dialo:${CLAVE_BASE:?}@db:5432/dialo
+    NODE_ENV: production
+    PORT: 3000
+    CLIENT_URL: https://${DOMINIO:?}
+    COOKIE_SECURE: "true"
+    COOKIE_SAMESITE: lax
+    CODIGO_REGISTRO: ${CODIGO_REGISTRO:?}
+    LIVEKIT_URL: wss://${DOMINIO_LIVEKIT:?}
+    LIVEKIT_API_URL: http://livekit:7880
+    LIVEKIT_API_KEY: dialo-lite
+    LIVEKIT_API_SECRET: ${CLAVE_LIVEKIT:?}
+
+services:
+  db:
+    <<: *comun
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dialo
+      POSTGRES_PASSWORD: ${CLAVE_BASE:?}
+      POSTGRES_DB: dialo
+    volumes:
+      - base:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dialo -d dialo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [interna]
+    mem_limit: 512m
+
+  migrate:
+    <<: *back
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [interna]
+
+  backend:
+    <<: [*comun, *back]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    networks:
+      interna:
+      web:
+        aliases: [dialo-lite-backend]
+    mem_limit: 768m
+
+  frontend:
+    <<: *comun
+    build:
+      context: ../..
+      dockerfile: apps/frontend/Dockerfile
+      args:
+        VITE_REGISTRO_CON_CODIGO: "true"
+    image: dialo-lite-frontend
+    networks:
+      web:
+        aliases: [dialo-lite-frontend]
+    mem_limit: 128m
+
+  livekit:
+    <<: *comun
+    image: livekit/livekit-server:v1.14.1
+    environment:
+      LIVEKIT_KEYS: "dialo-lite: ${CLAVE_LIVEKIT:?}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: warn
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          node_ip: ${IP_PUBLICA:?}
+          use_external_ip: false
+        room:
+          max_participants: 25
+        webhook:
+          api_key: dialo-lite
+          urls:
+            - http://backend:3000/api/media/webhook
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    networks:
+      interna:
+      web:
+        aliases: [dialo-lite-livekit]
+    mem_limit: 512m
+
+  backup:
+    <<: *comun
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: dialo
+      PGPASSWORD: ${CLAVE_BASE:?}
+      PGDATABASE: dialo
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [interna]
+    mem_limit: 128m
+
+volumes:
+  base:
+
+networks:
+  interna:
+  web:
+    external: true

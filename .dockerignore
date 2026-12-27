@@ -15,3 +15,5 @@ docker.env
 apps/backend/uploads
 docs
 apps/android
+apps/tauri
+servidor

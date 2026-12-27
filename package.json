@@ -14,7 +14,9 @@
     "db:migrate": "npm run db:migrate -w apps/backend",
     "db:studio": "npm run db:studio -w apps/backend",
     "db:seed": "npm run db:seed -w apps/backend",
-    "dev:desktop": "npm run dev -w apps/desktop"
+    "dev:desktop": "npm run dev -w apps/desktop",
+    "dev:tauri": "cd apps/tauri && npx --yes @tauri-apps/cli@2 dev",
+    "build:tauri": "cd apps/tauri && npx --yes @tauri-apps/cli@2 build"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",

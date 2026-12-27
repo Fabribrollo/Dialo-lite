@@ -18,6 +18,7 @@ import './registerGuided.css';
 const correoValido = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c);
 const usuarioValido = (u) => /^[a-z0-9_.]{3,32}$/.test(u);
 const limpiarUsuario = (v) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 32);
+const PIDE_CODIGO = import.meta.env.VITE_REGISTRO_CON_CODIGO === 'true';
 const PASOS = ['nombre', 'usuario', 'bio', 'foto'];
 const etiquetas = { nombre: 'Nombre visible', usuario: 'Nombre de usuario', bio: 'Descripción', foto: 'Foto de perfil' };
 
@@ -73,7 +74,7 @@ export default function RegisterPage() {
 
   const [paso, setPaso] = useState('cuenta');
   const [atras, setAtras] = useState(false);
-  const [datos, setDatos] = useState({ correo: '', contrasena: '', repetir: '', nombreVisible: '', nombreUsuario: '', bio: '' });
+  const [datos, setDatos] = useState({ codigoRegistro: '', correo: '', contrasena: '', repetir: '', nombreVisible: '', nombreUsuario: '', bio: '' });
   const [color, setColor] = useState(COLORES_AVATAR[1][0]);
   const [foto, setFoto] = useState(null);
   const [errores, setErrores] = useState({});
@@ -98,9 +99,10 @@ export default function RegisterPage() {
     setPaso('creando'); setErrorGeneral(null);
     let usuario;
     try {
-      ({ usuario } = await crearCuenta({ correo: datos.correo.trim().toLowerCase(), contrasena: datos.contrasena, nombreUsuario: datos.nombreUsuario, nombreVisible: datos.nombreVisible.trim() }));
+      ({ usuario } = await crearCuenta({ correo: datos.correo.trim().toLowerCase(), contrasena: datos.contrasena, nombreUsuario: datos.nombreUsuario, nombreVisible: datos.nombreVisible.trim(), ...(PIDE_CODIGO ? { codigoRegistro: datos.codigoRegistro.trim() } : {}) }));
     } catch (error) {
       if (error?.code === 'EMAIL_TAKEN') { setErrores({ correo: 'Ese correo ya tiene cuenta.' }); setAtras(true); setPaso('cuenta'); return; }
+      if (error?.code === 'INVALID_REGISTRATION_CODE') { setErrores({ codigoRegistro: 'El código no es válido.' }); setAtras(true); setPaso('cuenta'); return; }
       if (error?.code === 'USERNAME_TAKEN') { setErrores({ nombreUsuario: 'Ese usuario ya está en uso.' }); setAtras(true); setPaso('usuario'); return; }
       setErrorGeneral(error); setAtras(true); setPaso('foto'); return;
     }
@@ -115,12 +117,13 @@ export default function RegisterPage() {
     e.preventDefault();
     if (paso === 'cuenta') {
       const x = {
+        codigoRegistro: !PIDE_CODIGO || datos.codigoRegistro.trim() ? '' : 'Ingresá el código.',
         correo: correoValido(datos.correo.trim()) ? '' : 'Ingresá un correo válido.',
         contrasena: datos.contrasena.length >= 8 ? '' : 'Tiene que tener al menos 8 caracteres.',
         repetir: datos.repetir === datos.contrasena ? '' : 'Las contraseñas no coinciden.',
       };
       setErrores(x); setErrorGeneral(null);
-      if (x.correo || x.contrasena || x.repetir || comprobandoRef.current) return;
+      if (x.codigoRegistro || x.correo || x.contrasena || x.repetir || comprobandoRef.current) return;
       comprobandoRef.current = true; setComprobando(true);
       try {
         const r = await api.post('/auth/email-availability', { correo: datos.correo.trim().toLowerCase() });
@@ -165,6 +168,7 @@ export default function RegisterPage() {
         </div>
         <AuthError error={errorGeneral} />
         <div key="cuenta" className={`auth-fields auth-paso${atras ? ' atras' : ''}`}>
+          {PIDE_CODIGO && <Field className="fld-lg" label="Código de registro" disabled={comprobando} autoComplete="off" value={datos.codigoRegistro} onChange={cambiar('codigoRegistro')} error={errores.codigoRegistro} />}
           <Field className="fld-lg" label="Correo" disabled={comprobando} type="email" autoComplete="email" value={datos.correo} onChange={cambiar('correo')} error={errores.correo} />
           <PasswordField className="fld-lg" label="Contraseña" disabled={comprobando} autoComplete="new-password" value={datos.contrasena} onChange={cambiar('contrasena')} error={errores.contrasena} />
           <PasswordField className="fld-lg" label="Confirmar contraseña" disabled={comprobando} autoComplete="new-password" value={datos.repetir} onChange={cambiar('repetir')} error={errores.repetir} />

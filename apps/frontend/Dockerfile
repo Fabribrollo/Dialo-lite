@@ -8,6 +8,8 @@ COPY apps/frontend/package.json apps/frontend/package.json
 COPY apps/desktop/package.json apps/desktop/package.json
 RUN npm ci --workspace @dialo/frontend --include-workspace-root=false --no-audit --no-fund
 COPY apps/frontend apps/frontend
+ARG VITE_REGISTRO_CON_CODIGO=false
+ENV VITE_REGISTRO_CON_CODIGO=$VITE_REGISTRO_CON_CODIGO
 RUN npm run build --workspace @dialo/frontend
 
 FROM nginx:1.27-alpine

@@ -12,7 +12,7 @@ const contrasena = z.string().min(8).max(72);
 
 export const nombreVisible = z.string().trim().min(1).max(64);
 
-export const registerSchema = z.object({ nombreUsuario, correo, contrasena, nombreVisible });
+export const registerSchema = z.object({ nombreUsuario, correo, contrasena, nombreVisible, codigoRegistro: z.string().trim().max(100).optional() });
 
 const identificador = z.string().trim().min(1);
 

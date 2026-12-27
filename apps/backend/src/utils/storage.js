@@ -5,6 +5,7 @@ import { AppError } from './AppError.js';
 if (env.cloudinaryUrl) cloudinary.config({ secure: true });
 
 export function uploadImage(buffer, { folder, publicId, gravity = 'center',width=256,height=256 }) {
+  if (!env.cloudinaryUrl) return Promise.reject(new AppError(503, 'STORAGE_UNAVAILABLE', 'No se pueden guardar imágenes en este momento'));
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {

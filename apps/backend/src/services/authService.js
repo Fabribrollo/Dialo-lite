@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { prisma } from '../prisma/client.js';
 import { SESSION_DURATION_MS } from '../config/cookies.js';
 import { env } from '../config/env.js';
@@ -61,7 +62,14 @@ export async function createSession(idUsuario) {
   return token;
 }
 
-export async function register({ contrasena, ...datos }) {
+function requireRegistrationCode(codigo = '') {
+  if (!env.codigoRegistro) return;
+  const iguales = timingSafeEqual(Buffer.from(hashToken(codigo)), Buffer.from(hashToken(env.codigoRegistro)));
+  if (!iguales) throw new AppError(403, 'INVALID_REGISTRATION_CODE', 'El código de registro no es válido');
+}
+
+export async function register({ contrasena, codigoRegistro, ...datos }) {
+  requireRegistrationCode(codigoRegistro);
   if (await prisma.usuario.findUnique({ where: { nombreUsuario: datos.nombreUsuario }, select: { id: true } })) {
     throw new AppError(409, 'USERNAME_TAKEN', 'El nombre de usuario ya está en uso');
   }
@@ -108,20 +116,23 @@ export async function logout(token) {
   return sesion.id;
 }
 
-export async function requestPasswordReset(correo) {
-  const usuario = await prisma.usuario.findUnique({ where: { correo }, select: { id: true, nombreVisible: true } });
-  if (!usuario || !allowResetEmail(correo)) return;
-
+export async function createResetLink(idUsuario) {
   const token = generateToken();
   await prisma.recuperacionCuenta.create({
     data: {
-      idUsuario: usuario.id,
+      idUsuario,
       hashToken: hashToken(token),
       fechaExpiracion: new Date(Date.now() + RESET_DURATION_MS),
     },
   });
+  return `${env.clientUrl}/reset-password?token=${token}`;
+}
 
-  sendPasswordReset(correo, `${env.clientUrl}/reset-password?token=${token}`, { nombre: usuario.nombreVisible, minutos: RESET_DURATION_MS / 60000 });
+export async function requestPasswordReset(correo) {
+  const usuario = await prisma.usuario.findUnique({ where: { correo }, select: { id: true, nombreVisible: true } });
+  if (!usuario || !allowResetEmail(correo)) return;
+
+  sendPasswordReset(correo, await createResetLink(usuario.id), { nombre: usuario.nombreVisible, minutos: RESET_DURATION_MS / 60000 });
 }
 
 export async function resetPassword(token, contrasena) {

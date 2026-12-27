@@ -6,6 +6,8 @@ import AgentTokens from '../components/AgentTokens.jsx';
 import AppearanceSettings from '../components/AppearanceSettings.jsx';
 import {useGuardedAction} from '../context/UnsavedChangesContext.jsx';
 import DeviceSettings from '../components/DeviceSettings.jsx';
+import NativeVoiceSettings from '../components/NativeVoiceSettings.jsx';
+import { enApp } from '../services/nativeVoice.js';
 import { useRef, useState } from 'react';
 import { ConfirmDialog } from '../components/ui/Dialog.jsx';
 import ProfileForm from '../components/ProfileForm.jsx';
@@ -20,6 +22,7 @@ import { usePageTitle } from '../hooks/usePageTitle.js';
 const settings = [
   { key: 'appearance', title: 'Apariencia', icon: 'ajustes', Content: AppearanceSettings },
   { key: 'notifications', title: 'Notificaciones', icon: 'campana', Content: DeviceSettings },
+  ...(enApp() ? [{ key: 'voice', title: 'Voz', icon: 'microfono', Content: NativeVoiceSettings }] : []),
   { key: 'blocked', title: 'Usuarios bloqueados', icon: 'moderacion', Content: BlockedUsers },
   { key: 'agents', title: 'Agentes conectados', icon: 'enlace', Content: AgentTokens },
 ];
@@ -70,7 +73,7 @@ export default function ProfilePage() {
       <div className="page-body page-body-profile">
         {error && <Notice tone="error" title="No se pudo cerrar la sesión" actionLabel="Reintentar" onAction={salir}>Revisá tu conexión y probá de nuevo.</Notice>}
         <ProfileForm compact={mobile} aside={mobile ? null : <AppearanceSettings />} />
-        {!mobile && <BentoGrid className="pf-more"><DeviceSettings /><BlockedUsers /><AgentTokens /></BentoGrid>}
+        {!mobile && <BentoGrid className="pf-more"><DeviceSettings />{enApp() && <NativeVoiceSettings />}<BlockedUsers /><AgentTokens /></BentoGrid>}
       </div>
       {mobile ? (
         <CommunitySheet label={section?.title ?? 'Ajustes'} open={Boolean(panel)} onClose={() => { setPanel(null); setConfirmando(false); }}

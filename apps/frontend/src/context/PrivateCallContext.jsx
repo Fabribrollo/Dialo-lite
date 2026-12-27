@@ -6,6 +6,7 @@ import { useSocket } from '../hooks/useSocket.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useCall } from '../hooks/useCall.js';
 import { api } from '../services/api.js';
+import { enApp, retenerVentana } from '../services/nativeVoice.js';
 import { useRemotePlayGuest } from '../hooks/useRemotePlayGuest.js';
 import { useRemotePlayHost } from '../hooks/useRemotePlayHost.js';
 
@@ -104,6 +105,7 @@ export function PrivateCallProvider({children}) {
     }
     connect();
   },[call?.id,call?.estado]);
+  useEffect(()=>{if(enApp())retenerVentana(connected).catch(()=>{});},[connected]);
   async function operation(fn){
     if(pending.current)return;pending.current=true;setBusy(true);setError('');
     try{return await fn();}catch(e){setError(e.code==='CALL_BUSY'?'La persona está ocupada o ya tenés otra llamada.':e.message);}

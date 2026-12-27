@@ -1,0 +1,25 @@
+name: caddy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443/tcp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sitios:/etc/caddy/sitios:ro
+      - datos:/data
+      - config:/config
+    networks: [web]
+    mem_limit: 256m
+    logging:
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  datos:
+  config:
+
+networks:
+  web:
+    external: true
