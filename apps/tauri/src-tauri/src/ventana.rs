@@ -18,6 +18,8 @@ const PERMISOS: &[&str] = &[
     "allow-voz-estado",
     "allow-voz-dispositivos",
     "allow-voz-elegir-dispositivo",
+    "allow-voz-probar-microfono",
+    "allow-voz-supresion",
     "allow-voz-ajustes",
     "allow-voz-modo-tecla",
     "allow-voz-capturar-tecla",
@@ -48,6 +50,10 @@ pub fn autorizar(app: &AppHandle) -> tauri::Result<()> {
         |capacidad, permiso| capacidad.permission(*permiso),
     );
     app.add_capability(permiso)
+}
+
+pub fn abierta(app: &AppHandle) -> bool {
+    app.get_webview_window(NOMBRE).is_some()
 }
 
 pub fn mostrar(app: &AppHandle) {

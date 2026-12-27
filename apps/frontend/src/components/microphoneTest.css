@@ -1,0 +1,6 @@
+.mic-test { display: flex; align-items: center; gap: 16px; }
+.mic-test > button { flex: none; }
+.mic-test-bars { display: flex; flex: 1; min-width: 0; align-items: center; gap: 4px; height: 24px; }
+.mic-test-bars span { flex: 1; max-width: 6px; height: 100%; border-radius: 3px; background: light-dark(rgba(19, 19, 22, .1), rgba(242, 241, 245, .13)); transition: background-color .08s linear; }
+.mic-test-bars .on { background: var(--acc); }
+@media (prefers-reduced-motion: reduce) { .mic-test-bars span { transition: none; } }

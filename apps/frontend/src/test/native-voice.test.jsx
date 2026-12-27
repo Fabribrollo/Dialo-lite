@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import MicrophoneTest from '../components/MicrophoneTest.jsx';
 import NativeVoiceSettings from '../components/NativeVoiceSettings.jsx';
 import { CallProvider } from '../context/CallContext.jsx';
 import { useCall } from '../hooks/useCall.js';
@@ -121,4 +122,39 @@ it('la tecla para hablar se activa después de elegirla', async () => {
   fireEvent.click(screen.getByRole('switch', { name: /Tecla para hablar/ }));
   await waitFor(() => expect(screen.getByRole('switch', { name: /Tecla para hablar/ })).toHaveAttribute('aria-checked', 'true'));
   expect(comandos()).toContain('voz_modo_tecla');
+});
+
+it('la supresión de ruido se apaga y se prende', async () => {
+  let supresion = true;
+  invoke.mockImplementation(async (comando, datos) => {
+    if (comando === 'voz_dispositivos') return { entradas: [], salidas: [] };
+    if (comando === 'voz_supresion') supresion = datos.activa;
+    return { modoTecla: false, tecla: null, entrada: null, salida: null, supresion };
+  });
+  render(<NativeVoiceSettings />);
+  const interruptor = await screen.findByRole('switch', { name: 'Supresión de ruido' });
+  expect(interruptor).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(interruptor);
+  await waitFor(() => expect(interruptor).toHaveAttribute('aria-checked', 'false'));
+  expect(invoke).toHaveBeenCalledWith('voz_supresion', { activa: false });
+});
+
+it('la prueba de micrófono muestra el nivel y termina sola', async () => {
+  render(<MicrophoneTest onError={vi.fn()} />);
+  tocar('Probar micrófono');
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('voz_probar_microfono', { activa: true }));
+  await emitir(0.5);
+  expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '50');
+  await emitir(null);
+  expect(screen.getByRole('button', { name: 'Probar micrófono' })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith('voz_probar_microfono', { activa: false });
+});
+
+it('si el micrófono falla avisa y corta la prueba', async () => {
+  const onError = vi.fn();
+  invoke.mockRejectedValue('No se pudo usar el micrófono.');
+  render(<MicrophoneTest onError={onError} />);
+  tocar('Probar micrófono');
+  await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'No se pudo usar el micrófono.' })));
+  expect(screen.getByRole('button', { name: 'Probar micrófono' })).toBeInTheDocument();
 });

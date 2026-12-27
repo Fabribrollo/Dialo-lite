@@ -2,6 +2,7 @@
 
 mod ajustes;
 mod bandeja;
+mod ruido;
 mod tecla;
 mod ventana;
 mod voz;
@@ -22,6 +23,8 @@ fn main() {
             voz::voz_estado,
             voz::voz_dispositivos,
             voz::voz_elegir_dispositivo,
+            voz::voz_probar_microfono,
+            ruido::voz_supresion,
             tecla::voz_ajustes,
             tecla::voz_modo_tecla,
             tecla::voz_capturar_tecla,
@@ -29,6 +32,7 @@ fn main() {
         ])
         .setup(|app| {
             ajustes::iniciar(app.handle());
+            ruido::iniciar(app.handle());
             ventana::autorizar(app.handle())?;
             bandeja::crear(app.handle())?;
             tecla::iniciar(app.handle().clone());

@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { BentoCard } from './ui/Bento.jsx';
 import Button from './ui/Button.jsx';
 import Field from './ui/Field.jsx';
+import MicrophoneTest from './MicrophoneTest.jsx';
 import { avisar } from './shell/systemToastsStore.js';
-import { ajustesVoz, capturarTecla, dispositivosVoz, elegirDispositivoVoz, modoTecla } from '../services/nativeVoice.js';
+import { ajustesVoz, capturarTecla, dispositivosVoz, elegirDispositivoVoz, modoTecla, supresionVoz } from '../services/nativeVoice.js';
 
 const nombreTecla = (tecla) => tecla?.replace(/^Mouse(\d)$/, 'Botón $1 del mouse') ?? 'Sin tecla';
 
@@ -41,6 +42,11 @@ export default function NativeVoiceSettings() {
       <header className="set-head"><h2 id="voz-titulo">Voz</h2></header>
       {selector('Micrófono', 'entrada', dispositivos.entradas)}
       {selector('Salida', 'salida', dispositivos.salidas)}
+      <button type="button" className="setting-toggle" role="switch" aria-checked={ajustes.supresion} onClick={() => guardar(supresionVoz(!ajustes.supresion))}>
+        <span><strong>Supresión de ruido</strong></span>
+        <span className={`act-toggle ${ajustes.supresion ? 'on' : ''}`} aria-hidden="true" />
+      </button>
+      <MicrophoneTest onError={avisarError} />
       <button type="button" className="setting-toggle" role="switch" aria-checked={ajustes.modoTecla} disabled={!ajustes.tecla} onClick={() => guardar(modoTecla(!ajustes.modoTecla))}>
         <span><strong>Tecla para hablar</strong><small>{nombreTecla(ajustes.tecla)}</small></span>
         <span className={`act-toggle ${ajustes.modoTecla ? 'on' : ''}`} aria-hidden="true" />

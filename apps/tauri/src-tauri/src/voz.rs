@@ -1,6 +1,6 @@
 use std::{
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use livekit::{
@@ -9,11 +9,14 @@ use livekit::{
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{async_runtime, AppHandle, Emitter, Manager, State};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::{sync::mpsc::UnboundedReceiver, time};
 
-use crate::ajustes;
+use crate::{ajustes, ruido, ventana};
 
 const EVENTO: &str = "voz:estado";
+const EVENTO_NIVEL: &str = "voz:nivel";
+const LECTURA_NIVEL: Duration = Duration::from_millis(60);
+const DURACION_PRUEBA: Duration = Duration::from_secs(60);
 const SIN_AUDIO: &str = "No se encontró un micrófono o una salida de audio.";
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
@@ -48,6 +51,11 @@ pub struct Estado {
     aviso: Option<String>,
 }
 
+struct Prueba {
+    audio: PlatformAudio,
+    inicio: Instant,
+}
+
 #[derive(Default)]
 struct Datos {
     intento: u64,
@@ -57,6 +65,7 @@ struct Datos {
     sala: Option<Arc<Room>>,
     audio: Option<PlatformAudio>,
     pista: Option<LocalAudioTrack>,
+    prueba: Option<Prueba>,
 }
 
 #[derive(Default)]
@@ -202,6 +211,34 @@ impl Voz {
         }
     }
 
+    fn probar(&self, app: &AppHandle) -> Result<Instant, String> {
+        self.terminar_prueba();
+        let audio = abrir_audio(app).ok_or(SIN_AUDIO)?;
+        audio
+            .start_recording()
+            .map_err(|_| "No se pudo usar el micrófono.")?;
+        let inicio = Instant::now();
+        self.0.lock().unwrap().prueba = Some(Prueba { audio, inicio });
+        Ok(inicio)
+    }
+
+    fn terminar_prueba(&self) {
+        let mut datos = self.0.lock().unwrap();
+        let prueba = datos.prueba.take();
+        if let (Some(prueba), true) = (prueba, datos.pista.is_none()) {
+            let _ = prueba.audio.stop_recording();
+        }
+    }
+
+    fn en_prueba(&self, inicio: Instant) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .prueba
+            .as_ref()
+            .is_some_and(|prueba| prueba.inicio == inicio)
+    }
+
     async fn publicar(&self, app: &AppHandle) -> Result<(), String> {
         let (sala, fuente) = {
             let mut datos = self.0.lock().unwrap();
@@ -331,6 +368,21 @@ impl Voz {
     }
 }
 
+async fn medir(app: AppHandle, inicio: Instant) {
+    let voz = app.state::<Voz>();
+    while voz.en_prueba(inicio) {
+        if inicio.elapsed() > DURACION_PRUEBA || !ventana::abierta(&app) {
+            voz.terminar_prueba();
+            break;
+        }
+        let _ = app.emit(EVENTO_NIVEL, ruido::nivel());
+        time::sleep(LECTURA_NIVEL).await;
+    }
+    if voz.0.lock().unwrap().prueba.is_none() {
+        let _ = app.emit(EVENTO_NIVEL, ());
+    }
+}
+
 async fn seguir(app: AppHandle, intento: u64, mut eventos: UnboundedReceiver<RoomEvent>) {
     let voz = app.state::<Voz>();
     while let Some(evento) = eventos.recv().await {
@@ -430,7 +482,11 @@ pub fn voz_elegir_dispositivo(
 ) -> Result<ajustes::Ajustes, String> {
     let entrada = tipo == "entrada";
     let elegido = Some(id.clone()).filter(|id| !id.is_empty());
-    let audio = voz.0.lock().unwrap().audio.clone();
+    let audio = {
+        let datos = voz.0.lock().unwrap();
+        let prueba = datos.prueba.as_ref().map(|prueba| &prueba.audio);
+        datos.audio.as_ref().or(prueba).cloned()
+    };
     if let (Some(audio), true) = (audio, elegido.is_some()) {
         let cambio = if entrada {
             audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(&id))
@@ -446,4 +502,19 @@ pub fn voz_elegir_dispositivo(
             ajustes.salida = elegido;
         }
     })
+}
+
+#[tauri::command(async)]
+pub fn voz_probar_microfono(
+    app: AppHandle,
+    voz: State<'_, Voz>,
+    activa: bool,
+) -> Result<(), String> {
+    if activa {
+        let inicio = voz.probar(&app)?;
+        async_runtime::spawn(medir(app.clone(), inicio));
+    } else {
+        voz.terminar_prueba();
+    }
+    Ok(())
 }

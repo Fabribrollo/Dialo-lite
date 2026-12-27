@@ -3,13 +3,26 @@ use std::{fs, path::PathBuf, sync::Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Ajustes {
     pub modo_tecla: bool,
     pub tecla: Option<String>,
     pub entrada: Option<String>,
     pub salida: Option<String>,
+    pub supresion: bool,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Self {
+            modo_tecla: false,
+            tecla: None,
+            entrada: None,
+            salida: None,
+            supresion: true,
+        }
+    }
 }
 
 pub struct Guardados {

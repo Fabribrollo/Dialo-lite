@@ -5,6 +5,8 @@ const COMANDOS: &[&str] = &[
     "voz_estado",
     "voz_dispositivos",
     "voz_elegir_dispositivo",
+    "voz_probar_microfono",
+    "voz_supresion",
     "voz_ajustes",
     "voz_modo_tecla",
     "voz_capturar_tecla",
